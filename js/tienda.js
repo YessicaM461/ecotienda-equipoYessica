@@ -5,7 +5,7 @@
 // =============================================================
 
 // URL DE LA API
-const API_URL = "http://localhost:3001/api";
+const API_URL = "https://voltienerg-api.onrender.com/api";
 
 // CONSTANTES
 const TARIFA = 950;
