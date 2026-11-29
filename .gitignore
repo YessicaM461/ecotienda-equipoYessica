@@ -1,1 +1,11 @@
 node_modules/
+
+# Base de datos local
+api/datos/tienda.db
+
+# Variables de entorno
+.env
+.env.*
+
+# Archivos temporales
+*.log

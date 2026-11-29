@@ -1,256 +1,775 @@
+
 // =============================================================
-// EcoTienda: el catalogo y el carrito, con JavaScript
-// Cada linea tiene un comentario: QUE hace y PARA QUE.
+// VOLTIENERG - CATÁLOGO Y CARRITO DE COMPRAS
+// Conexión con API Node.js + Express + SQLite
 // =============================================================
 
-// --- CONSTANTES: valores que no cambian. Se declaran con const ---
-// Se escriben en MAYUSCULAS para que se note que son fijas
-const TARIFA = 950;            // lo que cuesta 1 kWh, en pesos (COP). Tarifa de ejemplo
-const DIAS_MES = 30;           // dias de un mes: para pasar el ahorro de un dia al de un mes
+// URL DE LA API
+const API_URL = "http://localhost:3001/api";
 
-// --- ARREGLO DE OBJETOS LITERALES: la lista de productos ---
-// [ ] = un ARREGLO: una lista de elementos, separados por comas
-// { } = un OBJETO: un grupo de datos con nombre (propiedad: valor)
-// Cada producto es un objeto. Sus datos se leen con un punto: producto.precio
-// wattsAntes   = cuanto gasta el equipo VIEJO que se reemplaza (en vatios, W)
-// wattsDespues = cuanto gasta el equipo NUEVO (0 si no gasta energia de la red)
-// horasDia     = cuantas horas al dia se usa
-const productos = [
-    { id: 1, nombre: "Bombillo LED 9 W", categoria: "iluminacion", precio: 8900,
-      wattsAntes: 60, wattsDespues: 9, horasDia: 5 },
-    { id: 2, nombre: "Panel LED 18 W", categoria: "iluminacion", precio: 35000,
-      wattsAntes: 40, wattsDespues: 18, horasDia: 8 },
-    { id: 3, nombre: "Reflector LED 50 W", categoria: "iluminacion", precio: 59000,
-      wattsAntes: 250, wattsDespues: 50, horasDia: 6 },
-    { id: 4, nombre: "Nevera eficiente", categoria: "electrodomesticos", precio: 1890000,
-      wattsAntes: 80, wattsDespues: 40, horasDia: 24 },
-    { id: 5, nombre: "Aire acondicionado inverter", categoria: "electrodomesticos", precio: 2100000,
-      wattsAntes: 1400, wattsDespues: 900, horasDia: 6 },
-    { id: 6, nombre: "Regleta con apagado automático", categoria: "electrodomesticos", precio: 65000,
-      wattsAntes: 15, wattsDespues: 0, horasDia: 20 },
-    { id: 7, nombre: "Calentador solar de agua", categoria: "solar", precio: 1200000,
-      wattsAntes: 3500, wattsDespues: 0, horasDia: 0.5 },
-    { id: 8, nombre: "Kit de panel solar 550 W", categoria: "solar", precio: 2400000,
-      wattsAntes: 550, wattsDespues: 0, horasDia: 4.5 }
-];
+// CONSTANTES
+const TARIFA = 950;
+const DIAS_MES = 30;
 
-// --- VARIABLE: el carrito. Se declara con let porque SI cambia ---
-// Empieza vacio: [] es un arreglo sin elementos.
-// Cada vez que se oprime "Agregar al carrito", se le agrega un producto
+// VARIABLES PRINCIPALES
+let productos = [];
 let carrito = [];
+let categoriaActual = "todas";
+let busquedaActual = "";
 
-// --- FUNCIONES ---
-// Una funcion es un bloque de codigo con nombre.
-// Recibe datos (PARAMETROS, entre parentesis) y devuelve un resultado con return.
-// Se escribe una vez y se usa muchas veces: ahorroKwhMes(producto)
+// =============================================================
+// FORMATO DE PESOS COLOMBIANOS
+// =============================================================
 
-// ahorroKwhMes: cuantos kWh ahorra un producto en un mes.
-// Recibe un producto (uno de los objetos del arreglo).
-// Ejemplo con el bombillo: (60 - 9) x 5 x 30 / 1000 = 7.65 kWh
-function ahorroKwhMes(producto) {
-    // producto.wattsAntes - producto.wattsDespues = los vatios que se dejan de gastar (60 - 9 = 51 W)
-    // * producto.horasDia = por las horas de uso al dia (51 x 5 = 255 Wh al dia)
-    // * DIAS_MES          = por los 30 dias del mes (255 x 30 = 7650 Wh al mes)
-    // / 1000              = de Wh a kWh, que es como cobra la empresa de energia (7650 / 1000 = 7.65 kWh)
-    // return devuelve ese numero a quien llamo la funcion
-    return (producto.wattsAntes - producto.wattsDespues) * producto.horasDia * DIAS_MES / 1000;
-}
-
-// ahorroPesosMes: cuantos pesos ahorra un producto en un mes.
-// Ejemplo con el bombillo: 7.65 kWh x 950 = 7267.5 pesos
-function ahorroPesosMes(producto) {
-    // Llama la funcion anterior para saber los kWh (7.65)
-    // y los multiplica por lo que cuesta cada kWh (TARIFA = 950)
-    return ahorroKwhMes(producto) * TARIFA;
-}
-
-// pesos: escribe un numero como plata colombiana.
-// Ejemplos: pesos(8900) -> "$8.900"   pesos(7267.5) -> "$7.268"
 function pesos(valor) {
-    // Math.round(valor)       = redondea sin decimales: 7267.5 -> 7268
-    // .toLocaleString("es-CO") = lo escribe como en Colombia, con punto de miles: 7268 -> "7.268"
-    // "$"                     = solo TEXTO: el signo de pesos, entre comillas
-    // +                       = PEGA los dos textos: "$" + "7.268" -> "$7.268"
-    // (Este "$" NO es el de ${ }: el de ${ } se usa dentro de comillas invertidas, mas abajo)
-    return "$" + Math.round(valor).toLocaleString("es-CO");
+    return "$" + Number(valor).toLocaleString("es-CO");
 }
 
-// nombreCategoria: el nombre de la categoria para mostrar, con tilde y mayuscula.
-// En los datos se guarda sin tildes ("iluminacion") y en la pagina se muestra bonito ("Iluminación")
+// =============================================================
+// NORMALIZAR TEXTO
+// =============================================================
+
+function normalizarTexto(texto) {
+
+    return String(texto || "")
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .toLowerCase()
+        .trim();
+
+}
+
+// =============================================================
+// NORMALIZAR CATEGORÍAS
+// =============================================================
+
+function obtenerCategoria(categoria) {
+
+    const valor = normalizarTexto(categoria);
+
+    const categorias = {
+        iluminacion: "iluminacion",
+        "energia solar": "solar",
+        solar: "solar",
+        electrodomesticos: "electrodomesticos",
+        domotica: "domotica"
+    };
+
+    return categorias[valor] || valor;
+
+}
+
+// =============================================================
+// NOMBRE DE LAS CATEGORÍAS
+// =============================================================
+
 function nombreCategoria(categoria) {
-    // CONDICIONAL: if = "si"; else if = "si no, si"; else = "si no"
-    // === compara si son EXACTAMENTE iguales (mismo texto, mismas minusculas)
-    // Si la categoria es "iluminacion"...
-    if (categoria === "iluminacion") {
-        // ...devuelve el nombre bonito y la funcion termina aqui
-        return "Iluminación";
-    // Si no, si es "electrodomesticos"...
-    } else if (categoria === "electrodomesticos") {
-        return "Electrodomésticos";
-    // Si no es ninguna de las dos anteriores...
-    } else {
-        // ...solo queda "solar"
-        return "Energía solar";
-    }
+
+    const categorias = {
+        iluminacion: "Iluminación",
+        electrodomesticos: "Electrodomésticos",
+        solar: "Energía solar",
+        domotica: "Domótica"
+    };
+
+    const categoriaNormalizada = obtenerCategoria(categoria);
+
+    return categorias[categoriaNormalizada] || categoria;
+
 }
 
-// --- DOM: escribir en la pagina las tarjetas de los productos ---
-// DOM = la pagina vista desde JavaScript: cada etiqueta del HTML es un objeto
-// que JavaScript puede buscar, leer y cambiar
-// mostrarProductos: escribe en la pagina una tarjeta por cada producto.
-// categoria = "todas" o el nombre de una categoria, segun el boton de filtro que se oprimio
-function mostrarProductos(categoria) {
-    // document.querySelector("#productos") busca en la pagina el elemento con id="productos"
-    // (el <div id="productos"> vacio de catalogo.html) y lo guarda en la constante contenedor
+// =============================================================
+// PROTEGER TEXTO MOSTRADO EN HTML
+// =============================================================
+
+function escaparHTML(texto) {
+
+    return String(texto ?? "").replace(/[&<>"']/g, caracter => {
+
+        const caracteres = {
+            "&": "&amp;",
+            "<": "&lt;",
+            ">": "&gt;",
+            '"': "&quot;",
+            "'": "&#039;"
+        };
+
+        return caracteres[caracter];
+
+    });
+
+}
+
+// =============================================================
+// CALCULAR AHORRO ENERGÉTICO
+// =============================================================
+
+function ahorroKwhMes(producto) {
+
+    if (
+        producto.wattsAntes == null ||
+        producto.wattsDespues == null ||
+        producto.horasDia == null
+    ) {
+        return null;
+    }
+
+    return (
+        (Number(producto.wattsAntes) -
+        Number(producto.wattsDespues)) *
+        Number(producto.horasDia) *
+        DIAS_MES / 1000
+    );
+
+}
+
+function ahorroPesosMes(producto) {
+
+    const kwh = ahorroKwhMes(producto);
+
+    if (kwh === null) return null;
+
+    return kwh * TARIFA;
+
+}
+
+// =============================================================
+// CARGAR PRODUCTOS DESDE LA API
+// =============================================================
+
+async function cargarProductos() {
+
     const contenedor = document.querySelector("#productos");
-    // innerHTML = el HTML que hay dentro del elemento. "" = nada: lo vacia,
-    // para no repetir tarjetas si la funcion se llama otra vez
+
+    contenedor.innerHTML = "<p>Cargando productos...</p>";
+
+    contenedor.setAttribute("aria-busy", "true");
+
+    try {
+
+        const respuesta = await fetch(`${API_URL}/productos`);
+
+        if (!respuesta.ok) {
+            throw new Error("Error al consultar los productos.");
+        }
+
+        const datos = await respuesta.json();
+
+        if (!Array.isArray(datos.productos)) {
+            throw new Error("La API no devolvió una lista válida.");
+        }
+
+        productos = datos.productos;
+
+        mostrarProductos();
+
+    } catch (error) {
+
+        console.error("Error:", error);
+
+        contenedor.innerHTML = `
+            <p>
+                No fue posible cargar los productos.
+                Verifica que el servidor esté funcionando.
+            </p>
+        `;
+
+    } finally {
+
+        contenedor.setAttribute("aria-busy", "false");
+
+    }
+
+}
+
+// =============================================================
+// FILTRAR PRODUCTOS POR CATEGORÍA Y BÚSQUEDA
+// =============================================================
+
+function obtenerProductosFiltrados() {
+
+    return productos.filter(producto => {
+
+        const categoriaProducto = obtenerCategoria(producto.categoria);
+
+        const coincideCategoria =
+            categoriaActual === "todas" ||
+            categoriaProducto === categoriaActual;
+
+        const textoProducto = normalizarTexto(
+            producto.nombre + " " +
+            producto.descripcion + " " +
+            nombreCategoria(producto.categoria)
+        );
+
+        const coincideBusqueda =
+            textoProducto.includes(busquedaActual);
+
+        return coincideCategoria && coincideBusqueda;
+
+    });
+
+}
+
+// =============================================================
+// MOSTRAR PRODUCTOS
+// =============================================================
+
+function mostrarProductos() {
+
+    const contenedor = document.querySelector("#productos");
+
     contenedor.innerHTML = "";
 
-    // BUCLE for...of: repite el bloque { } una vez por cada elemento del arreglo.
-    // En cada vuelta, producto es un producto distinto: 1.a vuelta el bombillo, 2.a el panel...
-    for (const producto of productos) {
-        // Si se eligio una categoria (no "todas") Y el producto es de OTRA categoria...
-        // !== significa "distinto de"; && significa "y" (las dos cosas deben cumplirse)
-        // Ejemplo: categoria = "solar" y producto.categoria = "iluminacion" -> se cumple
-        if (categoria !== "todas" && producto.categoria !== categoria) {
-            // ...continue salta a la siguiente vuelta del bucle: este producto no se muestra
-            continue;
-        }
-        // Agrega la tarjeta de este producto al contenedor.
-        // += agrega al final de lo que ya habia (sin += se borrarian las tarjetas anteriores)
-        // El texto va entre comillas invertidas ` ` (TEMPLATE STRING):
-        // permite varias lineas y meter valores con ${ }. Ejemplo: ${producto.nombre} -> Bombillo LED 9 W
-        // Lo que se mete en cada ${ }:
-        //   nombreCategoria(producto.categoria)   -> "Iluminación"
-        //   producto.nombre                       -> "Bombillo LED 9 W"
-        //   producto.wattsAntes                   -> 60
-        //   ahorroKwhMes(producto).toFixed(1)     -> "7.7" (toFixed(1) = con 1 decimal: 7.65 -> "7.7")
-        //   pesos(producto.precio)                -> "$8.900"
-        //   pesos(ahorroPesosMes(producto))       -> "$7.268"
-        //   producto.id (en data-id del boton)    -> 1: asi el boton sabe de que producto es
+    const filtrados = obtenerProductosFiltrados();
+
+    if (filtrados.length === 0) {
+
+        contenedor.innerHTML = `
+            <p>
+                No encontramos productos que coincidan con tu búsqueda.
+                Intenta con otro nombre o categoría.
+            </p>
+        `;
+
+        return;
+
+    }
+
+    filtrados.forEach(producto => {
+
+        const cantidadEnCarrito = obtenerCantidad(producto.id);
+
+        const stock = Number(producto.stock) || 0;
+
+        const disponibles = Math.max(
+            0,
+            stock - cantidadEnCarrito
+        );
+
         contenedor.innerHTML += `
+
             <article class="tarjeta">
-                <span class="categoria">${nombreCategoria(producto.categoria)}</span>
-                <h3>${producto.nombre}</h3>
-                <p>Reemplaza un equipo de ${producto.wattsAntes} W.
-                   Ahorra <span class="ahorro">${ahorroKwhMes(producto).toFixed(1)} kWh</span> al mes.</p>
-                <p class="precio">${pesos(producto.precio)}</p>
-                <p>Ahorro al mes: <span class="ahorro">${pesos(ahorroPesosMes(producto))}</span></p>
-                <button class="btn btn-primary btn-sm" data-id="${producto.id}">Agregar al carrito</button>
-            </article>`;
-    }
-}
 
-// --- El carrito ---
+                <span class="categoria">
+                    ${escaparHTML(nombreCategoria(producto.categoria))}
+                </span>
 
-// agregarAlCarrito: agrega al carrito el producto que tiene ese id.
-// Ejemplo: agregarAlCarrito(1) agrega el bombillo
-function agregarAlCarrito(id) {
-    // Recorre todos los productos, uno por uno...
-    for (const producto of productos) {
-        // ...y cuando encuentra el que tiene ese id (=== compara: 1 === 1)...
-        if (producto.id === id) {
-            // ...lo agrega al final del arreglo carrito. push = "empujar al final"
-            carrito.push(producto);
-        }
-    }
-    // Vuelve a dibujar el carrito, ya con el producto nuevo
-    mostrarCarrito();
-}
+                <h3>${escaparHTML(producto.nombre)}</h3>
 
-// mostrarCarrito: dibuja el carrito: la lista, el total y el ahorro.
-// Se llama cada vez que el carrito cambia (al agregar o al vaciar)
-function mostrarCarrito() {
-    // Busca la lista <ul id="lista-carrito"> del carrito
-    const lista = document.querySelector("#lista-carrito");
-    // La vacia, para escribirla de nuevo completa (si no, los productos se repetirian)
-    lista.innerHTML = "";
-    // ACUMULADORES: variables que empiezan en 0 y van sumando en el bucle.
-    // let, porque su valor cambia en cada vuelta
-    let total = 0;
-    let ahorroMes = 0;
+                <p>${escaparHTML(producto.descripcion || "")}</p>
 
-    // Recorre los productos que hay en el carrito
-    for (const producto of carrito) {
-        // Agrega a la lista una linea <li> con el nombre y el precio.
-        // Ejemplo: <li>Bombillo LED 9 W: $8.900</li>
-        lista.innerHTML += `<li>${producto.nombre}: ${pesos(producto.precio)}</li>`;
-        // Suma el precio al total. total += precio es lo mismo que total = total + precio
-        // Ejemplo: 0 + 1200000 = 1200000; luego 1200000 + 8900 = 1208900...
-        total += producto.precio;
-        // Suma lo que ahorra este producto al mes
-        ahorroMes += ahorroPesosMes(producto);
-    }
+                <p class="precio">
+                    ${pesos(producto.precio)}
+                </p>
 
-    // Escribe el total en el parrafo <p id="total">.
-    // textContent = el texto que se ve dentro del elemento. Ejemplo: "Total: $1.217.800"
-    document.querySelector("#total").textContent = "Total: " + pesos(total);
+                <p>
+                    Disponibles: ${disponibles}
+                </p>
 
-    // .length = cuantos elementos tiene el arreglo. Si es 0, el carrito esta vacio
-    if (carrito.length === 0) {
-        // Carrito vacio: un mensaje en el parrafo <p id="ahorro">
-        document.querySelector("#ahorro").textContent = "El carrito está vacío.";
-    } else {
-        // En cuantos meses el ahorro paga la compra: el total dividido el ahorro de cada mes.
-        // Ejemplo: 1217800 / 64410 = 18.9 meses
-        // Math.ceil redondea HACIA ARRIBA: 18.9 -> 19 (con 18 meses todavia no alcanza)
-        const meses = Math.ceil(total / ahorroMes);
-        // Escribe el ahorro y los meses en <p id="ahorro">, con un template string.
-        // Ejemplo: "Ahorra $64.410 al mes: la compra se paga sola en 19 meses."
-        document.querySelector("#ahorro").textContent =
-            `Ahorra ${pesos(ahorroMes)} al mes: la compra se paga sola en ${meses} meses.`;
-    }
-}
+                <button
+                    type="button"
+                    class="btn btn-primary btn-sm"
+                    data-id="${Number(producto.id)}"
+                    ${disponibles <= 0 ? "disabled" : ""}>
 
-// --- EVENTOS: el programa reacciona a lo que hace el usuario ---
+                    Agregar al carrito
 
-// querySelectorAll busca TODOS los elementos con la clase .filtro (los 4 botones de filtro)
-// y los guarda en botonesFiltro (una lista)
-const botonesFiltro = document.querySelectorAll(".filtro");
-// Recorre los 4 botones...
-for (const boton of botonesFiltro) {
-    // ...y a cada uno le pone a ESCUCHAR el evento "click".
-    // addEventListener("click", funcion) = cuando le hagan clic, ejecuta esta funcion
-    boton.addEventListener("click", function () {
-        // Recorre otra vez los 4 botones...
-        for (const otro of botonesFiltro) {
-            // ...y les quita la clase "activo" a todos (classList = las clases del elemento)
-            otro.classList.remove("activo");
-        }
-        // Le pone la clase "activo" solo al boton que se oprimio: el CSS lo pinta de verde
-        boton.classList.add("activo");
-        // Vuelve a dibujar los productos, solo los de la categoria del boton.
-        // dataset.categoria lee el atributo data-categoria del HTML.
-        // Ejemplo: <button data-categoria="solar"> -> "solar"
-        mostrarProductos(boton.dataset.categoria);
+                </button>
+
+            </article>
+
+        `;
+
     });
+
 }
 
-// Clic en un boton "Agregar al carrito".
-// Se escucha en el CONTENEDOR #productos y no en cada boton, porque los botones
-// los crea JavaScript y se borran y se vuelven a crear cada vez que se filtra
-document.querySelector("#productos").addEventListener("click", function (evento) {
-    // evento = la informacion del clic. evento.target = el elemento exacto donde se hizo clic
-    // (puede ser un boton, un titulo, un precio...).
-    // Si tiene data-id, es un boton "Agregar al carrito"; si no, se hizo clic en otra parte
-    if (evento.target.dataset.id) {
-        // dataset.id es TEXTO ("1"). Number lo convierte en numero (1),
-        // para que producto.id === id funcione (1 === "1" daria false)
-        agregarAlCarrito(Number(evento.target.dataset.id));
+// =============================================================
+// OBTENER CANTIDAD DE UN PRODUCTO EN EL CARRITO
+// =============================================================
+
+function obtenerCantidad(id) {
+
+    const encontrado = carrito.find(item =>
+        Number(item.producto.id) === Number(id)
+    );
+
+    return encontrado ? encontrado.cantidad : 0;
+
+}
+
+// =============================================================
+// AGREGAR PRODUCTOS AL CARRITO
+// =============================================================
+
+function agregarAlCarrito(id) {
+
+    const producto = productos.find(p =>
+        Number(p.id) === Number(id)
+    );
+
+    if (!producto) return;
+
+    const item = carrito.find(item =>
+        Number(item.producto.id) === Number(id)
+    );
+
+    const cantidadActual = item ? item.cantidad : 0;
+
+    if (cantidadActual >= Number(producto.stock)) {
+
+        alert("No hay más unidades disponibles.");
+
+        return;
+
     }
-});
 
-// Clic en el boton "Vaciar carrito" (<button id="vaciar">)
-document.querySelector("#vaciar").addEventListener("click", function () {
-    // El carrito vuelve a ser un arreglo vacio
-    carrito = [];
-    // Y se vuelve a dibujar: sale "El carrito está vacío."
+    if (item) {
+
+        item.cantidad++;
+
+    } else {
+
+        carrito.push({
+            producto: producto,
+            cantidad: 1
+        });
+
+    }
+
     mostrarCarrito();
+
+    mostrarProductos();
+
+}
+
+// =============================================================
+// AUMENTAR CANTIDAD
+// =============================================================
+
+function aumentarCantidad(id) {
+
+    const item = carrito.find(item =>
+        Number(item.producto.id) === Number(id)
+    );
+
+    if (!item) return;
+
+    if (item.cantidad >= Number(item.producto.stock)) {
+
+        alert("No hay más unidades disponibles.");
+
+        return;
+
+    }
+
+    item.cantidad++;
+
+    mostrarCarrito();
+
+    mostrarProductos();
+
+}
+
+// =============================================================
+// DISMINUIR CANTIDAD
+// =============================================================
+
+function disminuirCantidad(id) {
+
+    const item = carrito.find(item =>
+        Number(item.producto.id) === Number(id)
+    );
+
+    if (!item) return;
+
+    item.cantidad--;
+
+    if (item.cantidad <= 0) {
+
+        eliminarProducto(id);
+
+        return;
+
+    }
+
+    mostrarCarrito();
+
+    mostrarProductos();
+
+}
+
+// =============================================================
+// ELIMINAR PRODUCTO DEL CARRITO
+// =============================================================
+
+function eliminarProducto(id) {
+
+    carrito = carrito.filter(item =>
+        Number(item.producto.id) !== Number(id)
+    );
+
+    mostrarCarrito();
+
+    mostrarProductos();
+
+}
+
+// =============================================================
+// MOSTRAR CARRITO
+// =============================================================
+
+function mostrarCarrito() {
+
+    const lista = document.querySelector("#lista-carrito");
+
+    lista.innerHTML = "";
+
+    let total = 0;
+    let cantidadTotal = 0;
+    let ahorroTotal = 0;
+
+    let ahorroDisponible = true;
+
+    carrito.forEach(item => {
+
+        const producto = item.producto;
+
+        const cantidad = item.cantidad;
+
+        const subtotal = Number(producto.precio) * cantidad;
+
+        total += subtotal;
+
+        cantidadTotal += cantidad;
+
+        const ahorro = ahorroPesosMes(producto);
+
+        if (ahorro === null) {
+
+            ahorroDisponible = false;
+
+        } else {
+
+            ahorroTotal += ahorro * cantidad;
+
+        }
+
+        lista.innerHTML += `
+
+            <li class="item-carrito">
+
+                <div>
+
+                    <strong>${escaparHTML(producto.nombre)}</strong>
+
+                    <p>
+                        Precio: ${pesos(producto.precio)}
+                    </p>
+
+                    <p>
+                        Subtotal:
+                        <strong>${pesos(subtotal)}</strong>
+                    </p>
+
+                    <div class="controles-cantidad">
+
+                        <button
+                            type="button"
+                            data-accion="restar"
+                            data-id="${Number(producto.id)}"
+                            class="btn btn-outline-secondary btn-sm">
+                            −
+                        </button>
+
+                        <span>${cantidad}</span>
+
+                        <button
+                            type="button"
+                            data-accion="sumar"
+                            data-id="${Number(producto.id)}"
+                            class="btn btn-outline-secondary btn-sm"
+                            ${cantidad >= Number(producto.stock) ? "disabled" : ""}>
+                            +
+                        </button>
+
+                        <button
+                            type="button"
+                            data-accion="eliminar"
+                            data-id="${Number(producto.id)}"
+                            class="btn btn-outline-danger btn-sm">
+                            Eliminar
+                        </button>
+
+                    </div>
+
+                </div>
+
+            </li>
+
+            <hr>
+
+        `;
+
+    });
+
+    document.querySelector("#total").textContent =
+        "Total: " + pesos(total);
+
+    if (carrito.length === 0) {
+
+        document.querySelector("#ahorro").textContent =
+            "El carrito está vacío.";
+
+    } else {
+
+        let mensaje = `Productos seleccionados: ${cantidadTotal}.`;
+
+        if (ahorroDisponible) {
+
+            mensaje += ` Ahorro estimado mensual: ${pesos(ahorroTotal)}.`;
+
+        } else {
+
+            mensaje += " Ahorro mensual pendiente de configurar.";
+
+        }
+
+        document.querySelector("#ahorro").textContent = mensaje;
+
+    }
+
+}
+
+// =============================================================
+// CONFIGURAR FILTROS
+// =============================================================
+
+document.querySelectorAll(".filtro").forEach(boton => {
+
+    boton.addEventListener("click", () => {
+
+        document.querySelectorAll(".filtro").forEach(otro => {
+
+            otro.classList.remove("activo");
+
+        });
+
+        boton.classList.add("activo");
+
+        categoriaActual = boton.dataset.categoria;
+
+        mostrarProductos();
+
+    });
+
 });
 
-// --- Al cargar la pagina ---
-// Llama las funciones apenas se abre la pagina:
-// muestra todos los productos ("todas") y el carrito vacio
-mostrarProductos("todas");
+// =============================================================
+// BUSCADOR DE PRODUCTOS - EVENTO INPUT
+// =============================================================
+
+const campoBusqueda = document.querySelector("#buscar-producto");
+
+if (campoBusqueda) {
+
+    campoBusqueda.addEventListener("input", evento => {
+
+        busquedaActual = normalizarTexto(evento.target.value);
+
+        mostrarProductos();
+
+    });
+
+}
+
+// =============================================================
+// DETECTAR CLICS EN LOS PRODUCTOS
+// =============================================================
+
+document.querySelector("#productos").addEventListener("click", evento => {
+
+    const boton = evento.target.closest("[data-id]");
+
+    if (!boton) return;
+
+    agregarAlCarrito(Number(boton.dataset.id));
+
+});
+
+// =============================================================
+// DETECTAR CLICS EN LOS CONTROLES DEL CARRITO
+// =============================================================
+
+document.querySelector("#lista-carrito").addEventListener("click", evento => {
+
+    const boton = evento.target.closest("[data-accion]");
+
+    if (!boton) return;
+
+    const id = Number(boton.dataset.id);
+
+    const accion = boton.dataset.accion;
+
+    if (accion === "sumar") {
+
+        aumentarCantidad(id);
+
+    } else if (accion === "restar") {
+
+        disminuirCantidad(id);
+
+    } else if (accion === "eliminar") {
+
+        eliminarProducto(id);
+
+    }
+
+});
+
+// =============================================================
+// VACIAR CARRITO
+// =============================================================
+
+document.querySelector("#vaciar").addEventListener("click", () => {
+
+    carrito = [];
+
+    mostrarCarrito();
+
+    mostrarProductos();
+
+});
+
+// =============================================================
+// REGISTRAR PEDIDO EN LA BASE DE DATOS
+// =============================================================
+
+const formularioCompra = document.querySelector("#compra-form");
+
+if (formularioCompra) {
+
+    formularioCompra.addEventListener("submit", async evento => {
+
+        evento.preventDefault();
+
+        const nombreCliente = document
+            .querySelector("#nombre-cliente")
+            .value
+            .trim();
+
+        const mensaje = document.querySelector("#mensaje-compra");
+
+        const boton = document.querySelector("#confirmar-compra");
+
+        if (!nombreCliente) {
+
+            mensaje.textContent = "Escribe el nombre del comprador.";
+
+            mensaje.style.color = "red";
+
+            return;
+
+        }
+
+        if (carrito.length === 0) {
+
+            mensaje.textContent =
+                "Agrega productos al carrito antes de comprar.";
+
+            mensaje.style.color = "red";
+
+            return;
+
+        }
+
+        const pedido = {
+
+            nombre_cliente: nombreCliente,
+
+            productos: carrito.map(item => ({
+
+                id: Number(item.producto.id),
+
+                cantidad: Number(item.cantidad)
+
+            }))
+
+        };
+
+        try {
+
+            boton.disabled = true;
+
+            boton.textContent = "Registrando compra...";
+
+            mensaje.textContent = "";
+
+            const respuesta = await fetch(`${API_URL}/pedidos`, {
+
+                method: "POST",
+
+                headers: {
+                    "Content-Type": "application/json"
+                },
+
+                body: JSON.stringify(pedido)
+
+            });
+
+            const resultado = await respuesta.json();
+
+            if (!respuesta.ok) {
+
+                throw new Error(
+                    resultado.mensaje ||
+                    resultado.error ||
+                    "No fue posible registrar el pedido."
+                );
+
+            }
+
+            mensaje.textContent =
+                resultado.mensaje ||
+                "¡Compra registrada correctamente!";
+
+            mensaje.style.color = "green";
+
+            // Vaciar el carrito después de confirmar
+            carrito = [];
+
+            formularioCompra.reset();
+
+            mostrarCarrito();
+
+            // Consultar nuevamente el inventario
+            await cargarProductos();
+
+        } catch (error) {
+
+            console.error("Error al registrar el pedido:", error);
+
+            mensaje.textContent = error.message;
+
+            mensaje.style.color = "red";
+
+        } finally {
+
+            boton.disabled = false;
+
+            boton.textContent = "Confirmar compra";
+
+        }
+
+    });
+
+}
+
+// =============================================================
+// INICIAR TIENDA
+// =============================================================
+
 mostrarCarrito();
+
+cargarProductos();
