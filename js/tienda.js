@@ -6,7 +6,6 @@
 
 // DIRECCIÓN DE LA API PUBLICADA
 const API_URL = "https://voltienerg-api.onrender.com/api";
-
 // CONSTANTES
 const TARIFA = 950;
 const DIAS_MES = 30;
